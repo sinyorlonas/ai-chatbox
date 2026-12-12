@@ -1,11 +1,16 @@
 """SQLite conversation storage."""
 from __future__ import annotations
 import sqlite3
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "chatbox.db"
+# When frozen by PyInstaller, store chatbox.db next to the executable
+if getattr(sys, "frozen", False):
+    DB_PATH = Path(sys.executable).parent / "chatbox.db"
+else:
+    DB_PATH = Path(__file__).parent / "chatbox.db"
 
 
 def _connect() -> sqlite3.Connection:
