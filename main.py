@@ -2,25 +2,28 @@
 from __future__ import annotations
 import json
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from providers import ProviderRouter
 
-app = FastAPI(title="AI ChatBox", docs_url=None, redoc_url=None)
 router_ai = ProviderRouter()
 sessions: dict[str, list[dict]] = {}
 
 STATIC = Path(__file__).parent / "static"
 
 
-@app.on_event("startup")
-async def startup() -> None:
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     await router_ai.initialize()
+    yield
+
+
+app = FastAPI(title="AI ChatBox", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 
 @app.get("/")
@@ -80,5 +83,5 @@ async def clear_session(sid: str) -> dict:
 
 if __name__ == "__main__":
     import uvicorn
-    print("AI ChatBox → http://localhost:8000")
+    print("AI ChatBox -> http://localhost:8000")
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
