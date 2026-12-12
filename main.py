@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from providers import ProviderRouter
 from db import init_db, create_session, session_exists, save_message, load_history, list_sessions, delete_session
+from setup_providers import get_status, get_all_status, save_key, pull_model
 
 router_ai = ProviderRouter()
 STATIC = Path(__file__).parent / "static"
@@ -84,6 +85,42 @@ async def chat(req: ChatRequest) -> StreamingResponse:
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
+
+# ── Setup endpoints ──────────────────────────────────────────────────────────
+
+@app.get("/api/setup")
+async def setup_all() -> JSONResponse:
+    return JSONResponse(await get_all_status())
+
+
+@app.get("/api/setup/{name}")
+async def setup_one(name: str) -> JSONResponse:
+    return JSONResponse(await get_status(name))
+
+
+class SaveKeyRequest(BaseModel):
+    key: str
+
+
+@app.post("/api/setup/{name}/key")
+async def setup_save_key(name: str, req: SaveKeyRequest) -> JSONResponse:
+    result = save_key(name, req.key)
+    if result["ok"]:
+        await router_ai.initialize()   # reload providers with new key
+    return JSONResponse(result)
+
+
+class PullModelRequest(BaseModel):
+    model: str
+
+
+@app.post("/api/setup/ollama/pull")
+async def setup_pull_model(req: PullModelRequest) -> JSONResponse:
+    result = await pull_model(req.model)
+    return JSONResponse(result)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 
 @app.get("/api/session/{sid}/messages")
 async def get_messages(sid: str) -> JSONResponse:

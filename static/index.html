@@ -30,6 +30,83 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 
 #app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
+/* ── Setup card ── */
+.setup-card {
+  margin: 6px 0; border: 1px solid var(--border); border-radius: 6px;
+  overflow: hidden; font-size: 12px; max-width: 560px;
+}
+.setup-card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 14px; background: var(--bg3); border-bottom: 1px solid var(--border);
+}
+.setup-card-head .stitle { font-weight: 600; color: var(--blue); font-size: 12px; }
+.setup-card-head .stag   { font-size: 10px; color: var(--dim); }
+.setup-card-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+
+.setup-row { display: flex; gap: 8px; align-items: center; }
+.setup-label { color: var(--dim); min-width: 72px; font-size: 11px; }
+.setup-val   { color: var(--text); }
+.setup-status-ok  { color: var(--green); }
+.setup-status-err { color: var(--amber); }
+
+.setup-steps { list-style: none; display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+.setup-steps li { color: var(--dim); font-size: 11px; }
+.setup-steps li::before { content: attr(data-n) ". "; color: var(--blue); }
+.setup-steps a { color: var(--cyan); text-decoration: none; }
+.setup-steps a:hover { text-decoration: underline; }
+
+.setup-key-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.setup-key-input {
+  flex: 1; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text); font-family: var(--font);
+  font-size: 12px; padding: 5px 8px; outline: none;
+}
+.setup-key-input:focus { border-color: var(--blue); }
+.setup-key-input::placeholder { color: var(--dim); }
+.setup-save-btn {
+  background: var(--green); color: #000; border: none; border-radius: 4px;
+  font-family: var(--font); font-size: 11px; font-weight: 600;
+  padding: 5px 12px; cursor: pointer; white-space: nowrap; transition: opacity .2s;
+}
+.setup-save-btn:hover { opacity: .82; }
+.setup-save-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.setup-models { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.setup-model-chip {
+  font-size: 10px; padding: 2px 7px; border-radius: 3px;
+  background: var(--bg3); border: 1px solid var(--border); color: var(--dim);
+}
+.setup-model-chip.installed { border-color: var(--green); color: var(--green); }
+
+.setup-pull-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.setup-pull-btn {
+  font-size: 10px; padding: 3px 10px; border-radius: 3px;
+  background: none; border: 1px solid var(--blue); color: var(--blue);
+  font-family: var(--font); cursor: pointer; transition: all .2s;
+}
+.setup-pull-btn:hover { background: var(--blue); color: #000; }
+
+.setup-list-item {
+  display: flex; align-items: center; gap: 10px; padding: 5px 0;
+  border-bottom: 1px solid var(--border); font-size: 12px;
+}
+.setup-list-item:last-child { border-bottom: none; }
+.sli-dot  { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.sli-name { color: var(--text); min-width: 100px; font-weight: 500; }
+.sli-desc { color: var(--dim); font-size: 11px; flex: 1; }
+.sli-action {
+  font-size: 10px; padding: 2px 8px; border-radius: 3px;
+  background: none; border: 1px solid var(--border); color: var(--blue);
+  font-family: var(--font); cursor: pointer; white-space: nowrap; transition: all .15s;
+}
+.sli-action:hover { background: var(--bg3); }
+
+.setup-hint { font-size: 10px; color: var(--dim); margin-top: 6px; }
+.setup-ok-banner {
+  color: var(--green); font-size: 11px; padding: 4px 0;
+  display: flex; align-items: center; gap: 6px;
+}
+
 /* ── Sidebar ── */
 #layout { display: flex; flex: 1; overflow: hidden; }
 
@@ -482,10 +559,220 @@ pre:hover .copy-btn { opacity: 1; }
     return el.querySelector('.msg-body');
   }
 
+  // ── Setup command handler ─────────────────────────────────────────────────
+  const KUR_RE = /^kur(?:\s+(\S+))?$/i;
+
+  async function handleKur(arg) {
+    addUser(arg ? `kur ${arg}` : 'kur');
+
+    const wrap = document.createElement('div');
+    wrap.className = 'msg ai';
+    wrap.innerHTML = '<div class="msg-row"><div class="msg-label">[setup]</div><div class="msg-body"><span style="color:var(--dim)">yükleniyor...</span></div></div>';
+    chat.appendChild(wrap);
+    scrollBottom();
+    const body = wrap.querySelector('.msg-body');
+
+    try {
+      if (!arg) {
+        // Show all providers
+        const list = await fetch('/api/setup').then(r => r.json());
+        body.innerHTML = renderSetupList(list);
+        // Wire up "kur" buttons in the list
+        body.querySelectorAll('[data-kur]').forEach(btn => {
+          btn.addEventListener('click', () => handleKur(btn.dataset.kur));
+        });
+      } else {
+        const info = await fetch(`/api/setup/${arg.toLowerCase()}`).then(r => r.json());
+        if (info.error) {
+          body.innerHTML = `<span style="color:var(--red)">[hata] ${esc(info.error)}</span>`;
+        } else {
+          body.innerHTML = renderSetupCard(info, arg.toLowerCase());
+          wireSetupCard(body, arg.toLowerCase());
+        }
+      }
+    } catch (e) {
+      body.innerHTML = `<span style="color:var(--red)">[hata] ${esc(String(e))}</span>`;
+    }
+    scrollBottom();
+  }
+
+  function renderSetupList(list) {
+    const rows = list.map(p => {
+      const ok = p.configured;
+      const dot = `<div class="sli-dot" style="background:${ok ? 'var(--green)' : 'var(--border)'}"></div>`;
+      const status = ok
+        ? `<span style="color:var(--green);font-size:10px">${p.local ? (p.installed_models?.length + ' model') : 'hazır'}</span>`
+        : `<span style="color:var(--amber);font-size:10px">${p.local ? 'kurulu değil' : 'key yok'}</span>`;
+      const action = ok ? '' : `<button class="sli-action" data-kur="${p.id}">kur</button>`;
+      return `<div class="setup-list-item">${dot}<span class="sli-name">${esc(p.name)}</span><span class="sli-desc">${esc(p.tag)}</span>${status}${action}</div>`;
+    }).join('');
+
+    return `<div class="setup-card">
+      <div class="setup-card-head"><span class="stitle">◈ AI ARAÇLARI</span><span class="stag">kur &lt;isim&gt; ile kurulum</span></div>
+      <div class="setup-card-body">${rows}<p class="setup-hint">Örnek: kur groq · kur gemini · kur ollama</p></div>
+    </div>`;
+  }
+
+  function renderSetupCard(p, id) {
+    const ok = p.configured;
+    const statusHtml = ok
+      ? `<span class="setup-status-ok">✓ hazır${p.key_preview ? ' (' + esc(p.key_preview) + ')' : ''}</span>`
+      : `<span class="setup-status-err">✗ ${p.local ? 'kurulu değil' : 'API key bulunamadı'}</span>`;
+
+    // Steps
+    const steps = (p.steps || []).map((s, i) => {
+      const linked = s.replace(/(https?:\/\/\S+)/g, '<a href="$1" target="_blank">$1</a>');
+      return `<li data-n="${i + 1}">${linked}</li>`;
+    }).join('');
+
+    // Models section
+    let modelsHtml = '';
+    if (p.local && p.installed_models !== undefined) {
+      const installed = new Set(p.installed_models || []);
+      const chips = (p.models_available || []).map(m => {
+        const cls = installed.has(m) ? ' installed' : '';
+        return `<span class="setup-model-chip${cls}">${esc(m)}</span>`;
+      }).join('');
+      modelsHtml = `
+        <div class="setup-row"><span class="setup-label">modeller</span>
+          <div class="setup-models">${chips}</div>
+        </div>`;
+
+      if (ok) {
+        const pulls = (p.models_available || []).filter(m => !installed.has(m));
+        if (pulls.length) {
+          const btns = pulls.map(m =>
+            `<button class="setup-pull-btn" data-model="${esc(m)}">+ ${esc(m)}</button>`
+          ).join('');
+          modelsHtml += `<div class="setup-row"><span class="setup-label">indir</span><div class="setup-pull-row">${btns}</div></div>`;
+        }
+      }
+    } else if (!p.local && p.models_available) {
+      const chips = p.models_available.map(m => `<span class="setup-model-chip">${esc(m)}</span>`).join('');
+      modelsHtml = `<div class="setup-row"><span class="setup-label">modeller</span><div class="setup-models">${chips}</div></div>`;
+    }
+
+    // Key input (only if not local and not configured)
+    let keyHtml = '';
+    if (!p.local) {
+      if (!ok) {
+        keyHtml = `
+          <div class="setup-row" style="flex-direction:column;align-items:flex-start;gap:6px">
+            <span class="setup-label">API key</span>
+            <div class="setup-key-row">
+              <input class="setup-key-input" id="key-input-${id}" placeholder="${p.key_env || 'KEY'}=..." spellcheck="false">
+              <button class="setup-save-btn" id="key-save-${id}">Kaydet</button>
+            </div>
+          </div>`;
+      } else {
+        keyHtml = `
+          <div class="setup-row">
+            <span class="setup-label">değiştir</span>
+            <div class="setup-key-row">
+              <input class="setup-key-input" id="key-input-${id}" placeholder="Yeni key..." spellcheck="false">
+              <button class="setup-save-btn" id="key-save-${id}">Güncelle</button>
+            </div>
+          </div>`;
+      }
+    }
+
+    return `<div class="setup-card">
+      <div class="setup-card-head">
+        <span class="stitle">◈ ${esc(p.name)} KURULUM</span>
+        <span class="stag">${esc(p.tag)}</span>
+      </div>
+      <div class="setup-card-body">
+        <div class="setup-row"><span class="setup-label">durum</span>${statusHtml}</div>
+        <div class="setup-row"><span class="setup-label">açıklama</span><span class="setup-val">${esc(p.description)}</span></div>
+        ${modelsHtml}
+        <ul class="setup-steps">${steps}</ul>
+        ${keyHtml}
+      </div>
+    </div>`;
+  }
+
+  function wireSetupCard(body, id) {
+    // API key save
+    const saveBtn = body.querySelector(`#key-save-${id}`);
+    const keyInput = body.querySelector(`#key-input-${id}`);
+    if (saveBtn && keyInput) {
+      saveBtn.addEventListener('click', async () => {
+        const key = keyInput.value.trim();
+        if (!key) return;
+        saveBtn.disabled = true;
+        saveBtn.textContent = '...';
+        try {
+          const r = await fetch(`/api/setup/${id}/key`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key }),
+          });
+          const d = await r.json();
+          if (d.ok) {
+            const banner = document.createElement('div');
+            banner.className = 'setup-ok-banner';
+            banner.innerHTML = `<span style="color:var(--green)">✓</span> ${esc(id)} hazır! Sohbete devam edebilirsin.`;
+            saveBtn.closest('.setup-card-body').appendChild(banner);
+            saveBtn.textContent = 'Kaydedildi ✓';
+            loadProviders();
+            loadSessions();
+          } else {
+            saveBtn.textContent = 'Hata: ' + (d.error || '?');
+            setTimeout(() => { saveBtn.disabled = false; saveBtn.textContent = 'Kaydet'; }, 2000);
+          }
+        } catch {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Kaydet';
+        }
+      });
+      keyInput.addEventListener('keydown', e => { if (e.key === 'Enter') saveBtn.click(); });
+    }
+
+    // Ollama model pull buttons
+    body.querySelectorAll('.setup-pull-btn[data-model]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const model = btn.dataset.model;
+        btn.disabled = true;
+        btn.textContent = `↓ ${model}`;
+        try {
+          const r = await fetch('/api/setup/ollama/pull', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model }),
+          });
+          const d = await r.json();
+          if (d.ok) {
+            btn.textContent = `✓ ${model}`;
+            btn.style.borderColor = 'var(--green)';
+            btn.style.color = 'var(--green)';
+          } else {
+            btn.textContent = `✗ ${model}`;
+            btn.disabled = false;
+          }
+        } catch {
+          btn.disabled = false;
+          btn.textContent = `✗ ${model}`;
+        }
+      });
+    });
+  }
+
   // ── Send ──────────────────────────────────────────────────────────────────
   async function send() {
     const text = input.value.trim();
     if (!text || streaming) return;
+
+    // ── kur command intercept ──
+    const kurMatch = text.match(KUR_RE);
+    if (kurMatch) {
+      input.value = '';
+      input.style.height = 'auto';
+      history.push(text);
+      histIdx = -1;
+      await handleKur(kurMatch[1] || null);
+      loadSessions();
+      return;
+    }
 
     streaming = true;
     sendBtn.disabled = true;
