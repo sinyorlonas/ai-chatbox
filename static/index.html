@@ -30,6 +30,51 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 
 #app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
+/* ── Sidebar ── */
+#layout { display: flex; flex: 1; overflow: hidden; }
+
+#sidebar {
+  width: 220px; flex-shrink: 0; display: flex; flex-direction: column;
+  background: var(--bg2); border-right: 1px solid var(--border);
+  overflow: hidden; transition: width .2s;
+}
+#sidebar.collapsed { width: 0; }
+
+#sidebar-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+#sidebar-head span { font-size: 10px; color: var(--dim); letter-spacing: .06em; }
+
+#new-chat-btn {
+  background: none; border: 1px solid var(--border); border-radius: 4px;
+  color: var(--blue); font-family: var(--font); font-size: 10px;
+  padding: 2px 8px; cursor: pointer; transition: all .2s;
+}
+#new-chat-btn:hover { background: var(--bg3); }
+
+#session-list { flex: 1; overflow-y: auto; padding: 6px 0; }
+#session-list::-webkit-scrollbar { width: 3px; }
+#session-list::-webkit-scrollbar-thumb { background: var(--border); }
+
+.sitem {
+  padding: 7px 12px; cursor: pointer; font-size: 11px; color: var(--dim);
+  border-left: 2px solid transparent; transition: all .15s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sitem:hover  { background: var(--bg3); color: var(--text); }
+.sitem.active { border-left-color: var(--blue); color: var(--text); background: var(--bg3); }
+.sitem .sdate { font-size: 9px; color: var(--dim); display: block; margin-top: 1px; }
+
+#toggle-sidebar {
+  background: none; border: none; color: var(--dim); cursor: pointer;
+  font-size: 14px; padding: 0 6px; line-height: 1; flex-shrink: 0;
+}
+#toggle-sidebar:hover { color: var(--text); }
+
+/* ── Main area ── */
+#main { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
 /* ── Header ── */
 #header {
   display: flex; align-items: center; padding: 0 16px; height: 42px;
@@ -180,27 +225,45 @@ pre:hover .copy-btn { opacity: 1; }
     <div id="provider-bar"></div>
   </div>
 
-  <!-- Chat -->
-  <div id="chat">
-    <div id="welcome">
-      <div class="hi">Merhaba.</div>
-      <div>Yaz ve Enter'a bas. Shift+Enter → yeni satır.</div>
-      <div>Ctrl+L → sohbeti temizle &nbsp;│&nbsp; ↑ → önceki mesaj</div>
+  <!-- Layout: sidebar + main -->
+  <div id="layout">
+
+    <!-- Sidebar: geçmiş sohbetler -->
+    <div id="sidebar">
+      <div id="sidebar-head">
+        <span>SOHBETLER</span>
+        <button id="new-chat-btn">+ yeni</button>
+      </div>
+      <div id="session-list"></div>
     </div>
-  </div>
 
-  <!-- Input -->
-  <div id="input-wrap">
-    <div class="prompt-sym">❯</div>
-    <textarea id="input" placeholder="mesajını yaz..." rows="1"></textarea>
-    <button id="send-btn">↵</button>
-  </div>
+    <!-- Main chat area -->
+    <div id="main">
+      <!-- Chat -->
+      <div id="chat">
+        <div id="welcome">
+          <div class="hi">Merhaba.</div>
+          <div>Yaz ve Enter'a bas. Shift+Enter yeni satır.</div>
+          <div>Ctrl+L → temizle &nbsp;│&nbsp; ↑ → onceki mesaj</div>
+        </div>
+      </div>
 
-  <!-- Status bar -->
-  <div id="statusbar">
-    <span id="st-provider">provider: —</span>
-    <span id="st-session">session: —</span>
-    <span class="ml">Enter: gönder &nbsp;│&nbsp; Shift+Enter: yeni satır &nbsp;│&nbsp; Ctrl+L: temizle</span>
+      <!-- Input -->
+      <div id="input-wrap">
+        <button id="toggle-sidebar" title="Kenar cubugu">☰</button>
+        <div class="prompt-sym">❯</div>
+        <textarea id="input" placeholder="mesajini yaz..." rows="1"></textarea>
+        <button id="send-btn">↵</button>
+      </div>
+
+      <!-- Status bar -->
+      <div id="statusbar">
+        <span id="st-provider">provider: —</span>
+        <span id="st-session">session: —</span>
+        <span class="ml">Enter: gonder &nbsp;│&nbsp; Shift+Enter: yeni satir &nbsp;│&nbsp; Ctrl+L: temizle</span>
+      </div>
+    </div>
+
   </div>
 
 </div>
@@ -209,20 +272,24 @@ pre:hover .copy-btn { opacity: 1; }
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const chat       = $('chat');
-  const input      = $('input');
-  const sendBtn    = $('send-btn');
-  const pBar       = $('provider-bar');
-  const hdrModel   = $('hdr-model');
-  const stProvider = $('st-provider');
-  const stSession  = $('st-session');
+  const chat        = $('chat');
+  const input       = $('input');
+  const sendBtn     = $('send-btn');
+  const pBar        = $('provider-bar');
+  const hdrModel    = $('hdr-model');
+  const stProvider  = $('st-provider');
+  const stSession   = $('st-session');
+  const sessionList = $('session-list');
+  const newChatBtn  = $('new-chat-btn');
+  const toggleSbBtn = $('toggle-sidebar');
+  const sidebar     = $('sidebar');
 
   let sessionId   = localStorage.getItem('cbox-sid') || null;
   let streaming   = false;
-  let history     = [];   // local message history for ↑ nav
+  let history     = [];
   let histIdx     = -1;
-  let currentAiEl = null; // current streaming AI message body
-  let currentRaw  = '';   // accumulated text for markdown re-render
+  let currentAiEl = null;
+  let currentRaw  = '';
 
   // ── Provider status ───────────────────────────────────────────────────────
   async function loadProviders() {
@@ -292,14 +359,92 @@ pre:hover .copy-btn { opacity: 1; }
 
   sendBtn.addEventListener('click', send);
 
-  // ── Clear ─────────────────────────────────────────────────────────────────
-  function clearChat() {
-    if (sessionId) fetch(`/api/session/${sessionId}`, { method: 'DELETE' }).catch(() => {});
+  // ── Sidebar ───────────────────────────────────────────────────────────────
+  async function loadSessions() {
+    try {
+      const list = await fetch('/api/sessions').then(r => r.json());
+      sessionList.innerHTML = '';
+      for (const s of list) {
+        const el = document.createElement('div');
+        el.className = 'sitem' + (s.id === sessionId ? ' active' : '');
+        el.dataset.id = s.id;
+        const title = s.title || 'Yeni sohbet';
+        const date  = s.created_at ? s.created_at.slice(0, 10) : '';
+        el.innerHTML = `${esc(title)}<span class="sdate">${date} · ${s.msg_count} mesaj</span>`;
+        el.addEventListener('click', () => loadSession(s.id));
+        sessionList.appendChild(el);
+      }
+    } catch { /* offline */ }
+  }
+
+  async function loadSession(sid) {
+    if (streaming) return;
+    sessionId = sid;
+    localStorage.setItem('cbox-sid', sid);
+    stSession.textContent = `session: ${sid.slice(0, 8)}`;
+
+    // Fetch history and re-render
+    try {
+      const res = await fetch('/api/providers'); // just to keep connection warm
+      await res.json();
+    } catch {}
+
+    // Reload from DB via a lightweight trick: re-fetch sessions to get messages
+    // We'll use the existing history endpoint
+    while (chat.firstChild) chat.removeChild(chat.firstChild);
+
+    try {
+      const msgs = await fetch(`/api/session/${sid}/messages`).then(r => r.json());
+      for (const m of msgs) {
+        if (m.role === 'user') {
+          addUser(m.content);
+        } else {
+          const el = document.createElement('div');
+          el.className = 'msg ai';
+          el.innerHTML = `<div class="msg-row"><div class="msg-label">[ai]</div><div class="msg-body"></div></div>`;
+          chat.appendChild(el);
+          const body = el.querySelector('.msg-body');
+          body.innerHTML = typeof marked !== 'undefined' ? marked.parse(m.content) : esc(m.content);
+          body.querySelectorAll('pre:not(.has-copy)').forEach(addCopyBtn);
+        }
+      }
+    } catch {}
+
+    scrollBottom();
+    updateActiveSitem(sid);
+    input.focus();
+  }
+
+  function updateActiveSitem(sid) {
+    document.querySelectorAll('.sitem').forEach(el => {
+      el.classList.toggle('active', el.dataset.id === sid);
+    });
+  }
+
+  toggleSbBtn.addEventListener('click', () => {
+    sidebar.classList.toggle('collapsed');
+  });
+
+  newChatBtn.addEventListener('click', startNewChat);
+
+  function startNewChat() {
     sessionId = null;
     localStorage.removeItem('cbox-sid');
     while (chat.firstChild) chat.removeChild(chat.firstChild);
-    addSys('── sohbet temizlendi ──');
+    const w = document.createElement('div');
+    w.id = 'welcome';
+    w.innerHTML = `<div class="hi">Merhaba.</div><div>Yaz ve Enter'a bas.</div>`;
+    chat.appendChild(w);
     stSession.textContent = 'session: —';
+    updateActiveSitem(null);
+    input.focus();
+  }
+
+  // ── Clear ─────────────────────────────────────────────────────────────────
+  function clearChat() {
+    if (sessionId) fetch(`/api/session/${sessionId}`, { method: 'DELETE' }).catch(() => {});
+    startNewChat();
+    loadSessions();
   }
 
   // ── Message builders ──────────────────────────────────────────────────────
@@ -386,6 +531,7 @@ pre:hover .copy-btn { opacity: 1; }
       sendBtn.disabled = false;
       input.focus();
       loadProviders();
+      loadSessions();
     }
   }
 
@@ -450,7 +596,9 @@ pre:hover .copy-btn { opacity: 1; }
 
   // ── Init ──────────────────────────────────────────────────────────────────
   loadProviders();
+  loadSessions();
   setInterval(loadProviders, 15_000);
+  setInterval(loadSessions, 30_000);
   if (sessionId) stSession.textContent = `session: ${sessionId.slice(0, 8)}`;
   input.focus();
 })();

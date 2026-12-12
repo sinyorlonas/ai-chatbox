@@ -10,15 +10,15 @@ from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from providers import ProviderRouter
+from db import init_db, create_session, session_exists, save_message, load_history, list_sessions, delete_session
 
 router_ai = ProviderRouter()
-sessions: dict[str, list[dict]] = {}
-
 STATIC = Path(__file__).parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_db()
     await router_ai.initialize()
     yield
 
@@ -36,6 +36,11 @@ async def providers() -> JSONResponse:
     return JSONResponse(router_ai.get_status())
 
 
+@app.get("/api/sessions")
+async def sessions() -> JSONResponse:
+    return JSONResponse(list_sessions())
+
+
 class ChatRequest(BaseModel):
     message: str
     session_id: str | None = None
@@ -43,12 +48,17 @@ class ChatRequest(BaseModel):
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
-    sid = req.session_id or str(uuid.uuid4())
-    if sid not in sessions:
-        sessions[sid] = []
+    # Resolve or create session
+    if req.session_id and session_exists(req.session_id):
+        sid = req.session_id
+    else:
+        sid = create_session()
 
-    sessions[sid].append({"role": "user", "content": req.message})
-    history = list(sessions[sid])
+    # Persist user message
+    save_message(sid, "user", req.message)
+
+    # Load full history from DB for context
+    history = load_history(sid)
 
     async def generate():
         full_text = ""
@@ -65,7 +75,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
             yield f"data: {json.dumps({'type': 'error', 'text': str(exc)})}\n\n"
         finally:
             if full_text:
-                sessions[sid].append({"role": "assistant", "content": full_text})
+                save_message(sid, "assistant", full_text)
             yield f"data: {json.dumps({'type': 'done', 'session_id': sid})}\n\n"
 
     return StreamingResponse(
@@ -75,13 +85,18 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     )
 
 
+@app.get("/api/session/{sid}/messages")
+async def get_messages(sid: str) -> JSONResponse:
+    return JSONResponse(load_history(sid))
+
+
 @app.delete("/api/session/{sid}")
 async def clear_session(sid: str) -> dict:
-    sessions.pop(sid, None)
+    delete_session(sid)
     return {"ok": True}
 
 
 if __name__ == "__main__":
     import uvicorn
     print("AI ChatBox -> http://localhost:8000")
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(app, host="0.0.0.0", port=8000)
