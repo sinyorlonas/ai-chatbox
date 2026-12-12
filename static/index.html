@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI ChatBox</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:      #0d0d0d;
+  --bg2:     #141414;
+  --bg3:     #1c1c1c;
+  --border:  #262626;
+  --text:    #c9d1d9;
+  --dim:     #6e7681;
+  --blue:    #58a6ff;
+  --green:   #3fb950;
+  --amber:   #e3b341;
+  --red:     #f85149;
+  --purple:  #bc8cff;
+  --cyan:    #39c5cf;
+  --font:    'JetBrains Mono', 'Cascadia Code', 'Fira Code', monospace;
+}
+
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; line-height: 1.65; }
+
+#app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+/* ── Header ── */
+#header {
+  display: flex; align-items: center; padding: 0 16px; height: 42px;
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  gap: 12px; flex-shrink: 0; user-select: none;
+}
+.logo { font-weight: 600; font-size: 12px; color: var(--blue); letter-spacing: .08em; }
+.logo-sep { color: var(--border); }
+
+#provider-bar { display: flex; gap: 6px; margin-left: auto; align-items: center; }
+
+.pbadge {
+  display: flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 4px; font-size: 10px;
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--dim); transition: all .25s;
+}
+.pbadge.active  { border-color: var(--green); color: var(--green); }
+.pbadge.unavail { opacity: .28; }
+
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.dot.pulse { animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+
+/* ── Chat ── */
+#chat {
+  flex: 1; overflow-y: auto; padding: 14px 20px; display: flex;
+  flex-direction: column; gap: 2px; scroll-behavior: smooth;
+}
+#chat::-webkit-scrollbar { width: 4px; }
+#chat::-webkit-scrollbar-track { background: transparent; }
+#chat::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* welcome */
+#welcome { color: var(--dim); font-size: 11px; padding: 8px 0 16px; line-height: 2; }
+#welcome .hi { color: var(--blue); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+
+/* messages */
+.msg { display: flex; flex-direction: column; }
+
+.msg-row { display: flex; gap: 10px; align-items: flex-start; padding: 1px 0; }
+
+.msg-label {
+  flex-shrink: 0; font-size: 11px; padding-top: 2px;
+  min-width: 72px; text-align: right; user-select: none;
+}
+
+.msg.user .msg-label { color: var(--blue); }
+.msg.user .msg-body  { color: var(--text); }
+
+.msg.ai .msg-label   { color: var(--dim); }
+.msg.ai .msg-body    { color: var(--green); }
+
+.msg.sys {
+  font-size: 11px; color: var(--amber); opacity: .65;
+  text-align: center; padding: 5px 0; letter-spacing: .04em;
+}
+.msg.err .msg-body { color: var(--red); }
+
+.msg-body { flex: 1; word-break: break-word; min-width: 0; }
+
+/* markdown inside AI replies */
+.msg-body p           { margin: 2px 0; }
+.msg-body ul,
+.msg-body ol          { margin: 4px 0 4px 18px; }
+.msg-body li          { margin: 2px 0; }
+.msg-body strong      { color: var(--text); font-weight: 600; }
+.msg-body em          { color: var(--cyan); font-style: italic; }
+.msg-body h1,.msg-body h2,.msg-body h3 { color: var(--blue); margin: 10px 0 4px; font-size: 13px; }
+.msg-body a           { color: var(--cyan); }
+.msg-body blockquote  { border-left: 2px solid var(--border); padding-left: 10px; color: var(--dim); margin: 4px 0; }
+
+.msg-body pre {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 5px; padding: 10px 12px; margin: 6px 0;
+  overflow-x: auto; font-size: 12px; color: var(--text);
+  position: relative;
+}
+.msg-body pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+.msg-body code:not(pre code) {
+  background: var(--bg3); padding: 1px 5px; border-radius: 3px;
+  font-size: 12px; color: var(--purple);
+}
+
+/* copy button on code blocks */
+.copy-btn {
+  position: absolute; top: 6px; right: 8px; background: var(--border);
+  border: none; border-radius: 3px; color: var(--dim); font-family: var(--font);
+  font-size: 10px; padding: 2px 7px; cursor: pointer; opacity: 0;
+  transition: opacity .2s;
+}
+pre:hover .copy-btn { opacity: 1; }
+.copy-btn:hover { background: var(--bg2); color: var(--text); }
+
+/* typing indicator */
+.typing { display: inline-flex; gap: 4px; align-items: center; padding: 4px 0; }
+.typing span {
+  width: 5px; height: 5px; background: var(--green);
+  border-radius: 50%; animation: bounce 1.1s infinite;
+}
+.typing span:nth-child(2) { animation-delay: .18s; }
+.typing span:nth-child(3) { animation-delay: .36s; }
+@keyframes bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-5px)} }
+
+/* ── Input area ── */
+#input-wrap {
+  display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 10px;
+  background: var(--bg2); border-top: 1px solid var(--border); flex-shrink: 0;
+}
+.prompt-sym { color: var(--blue); font-size: 15px; padding-bottom: 7px; user-select: none; flex-shrink: 0; }
+
+#input {
+  flex: 1; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 5px; color: var(--text); font-family: var(--font);
+  font-size: 13px; padding: 7px 10px; resize: none; outline: none;
+  line-height: 1.55; max-height: 130px; overflow-y: auto;
+  transition: border-color .2s;
+}
+#input:focus  { border-color: var(--blue); }
+#input::placeholder { color: var(--dim); }
+
+#send-btn {
+  background: var(--blue); color: #000; border: none; border-radius: 5px;
+  padding: 7px 14px; font-family: var(--font); font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: opacity .2s; flex-shrink: 0;
+}
+#send-btn:hover   { opacity: .82; }
+#send-btn:disabled{ opacity: .35; cursor: not-allowed; }
+
+/* ── Status bar ── */
+#statusbar {
+  padding: 2px 16px; background: var(--bg); border-top: 1px solid var(--border);
+  font-size: 10px; color: var(--dim); display: flex; gap: 20px; flex-shrink: 0;
+  user-select: none;
+}
+#statusbar span { display: flex; align-items: center; gap: 4px; }
+#statusbar .ml  { margin-left: auto; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <div id="header">
+    <div class="logo">◈ AI&nbsp;CHATBOX</div>
+    <div class="logo-sep">│</div>
+    <div id="hdr-model" style="font-size:11px;color:var(--dim)">loading...</div>
+    <div id="provider-bar"></div>
+  </div>
+
+  <!-- Chat -->
+  <div id="chat">
+    <div id="welcome">
+      <div class="hi">Merhaba.</div>
+      <div>Yaz ve Enter'a bas. Shift+Enter → yeni satır.</div>
+      <div>Ctrl+L → sohbeti temizle &nbsp;│&nbsp; ↑ → önceki mesaj</div>
+    </div>
+  </div>
+
+  <!-- Input -->
+  <div id="input-wrap">
+    <div class="prompt-sym">❯</div>
+    <textarea id="input" placeholder="mesajını yaz..." rows="1"></textarea>
+    <button id="send-btn">↵</button>
+  </div>
+
+  <!-- Status bar -->
+  <div id="statusbar">
+    <span id="st-provider">provider: —</span>
+    <span id="st-session">session: —</span>
+    <span class="ml">Enter: gönder &nbsp;│&nbsp; Shift+Enter: yeni satır &nbsp;│&nbsp; Ctrl+L: temizle</span>
+  </div>
+
+</div>
+<script>
+(function () {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const chat       = $('chat');
+  const input      = $('input');
+  const sendBtn    = $('send-btn');
+  const pBar       = $('provider-bar');
+  const hdrModel   = $('hdr-model');
+  const stProvider = $('st-provider');
+  const stSession  = $('st-session');
+
+  let sessionId   = localStorage.getItem('cbox-sid') || null;
+  let streaming   = false;
+  let history     = [];   // local message history for ↑ nav
+  let histIdx     = -1;
+  let currentAiEl = null; // current streaming AI message body
+  let currentRaw  = '';   // accumulated text for markdown re-render
+
+  // ── Provider status ───────────────────────────────────────────────────────
+  async function loadProviders() {
+    try {
+      const d = await fetch('/api/providers').then(r => r.json());
+      renderProviders(d);
+    } catch { /* offline */ }
+  }
+
+  function renderProviders(data) {
+    pBar.innerHTML = '';
+    for (const p of data.providers) {
+      const b = document.createElement('div');
+      const active  = p.name === data.current;
+      const unavail = !p.usable;
+      b.className  = 'pbadge' + (active ? ' active' : '') + (unavail ? ' unavail' : '');
+      b.dataset.name = p.name;
+      b.innerHTML  = `<div class="dot${active ? ' pulse' : ''}"></div>${p.display_name}`;
+      pBar.appendChild(b);
+    }
+    if (data.current) {
+      stProvider.textContent = `provider: ${data.current}`;
+      const p = data.providers.find(x => x.name === data.current);
+      if (p) hdrModel.textContent = p.model;
+    }
+  }
+
+  function updateActiveBadge(name) {
+    document.querySelectorAll('.pbadge').forEach(b => {
+      const isNow = b.dataset.name === name;
+      b.classList.toggle('active',  isNow);
+      b.classList.toggle('unavail', !isNow && b.classList.contains('unavail'));
+      const dot = b.querySelector('.dot');
+      if (dot) dot.classList.toggle('pulse', isNow);
+    });
+    stProvider.textContent = `provider: ${name}`;
+  }
+
+  // ── Textarea auto-resize ──────────────────────────────────────────────────
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 130) + 'px';
+  });
+
+  // ── Keyboard ──────────────────────────────────────────────────────────────
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return; }
+    if (e.key === 'ArrowUp' && !input.value) {
+      e.preventDefault();
+      if (histIdx < history.length - 1) {
+        histIdx++;
+        input.value = history[history.length - 1 - histIdx];
+        input.dispatchEvent(new Event('input'));
+      }
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (histIdx > 0) { histIdx--; input.value = history[history.length - 1 - histIdx]; }
+      else             { histIdx = -1; input.value = ''; }
+      input.dispatchEvent(new Event('input'));
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.key === 'l') { e.preventDefault(); clearChat(); }
+  });
+
+  sendBtn.addEventListener('click', send);
+
+  // ── Clear ─────────────────────────────────────────────────────────────────
+  function clearChat() {
+    if (sessionId) fetch(`/api/session/${sessionId}`, { method: 'DELETE' }).catch(() => {});
+    sessionId = null;
+    localStorage.removeItem('cbox-sid');
+    while (chat.firstChild) chat.removeChild(chat.firstChild);
+    addSys('── sohbet temizlendi ──');
+    stSession.textContent = 'session: —';
+  }
+
+  // ── Message builders ──────────────────────────────────────────────────────
+  function addSys(text) {
+    const el = document.createElement('div');
+    el.className = 'msg sys';
+    el.textContent = text;
+    chat.appendChild(el);
+    scrollBottom();
+    return el;
+  }
+
+  function addUser(text) {
+    const el = document.createElement('div');
+    el.className = 'msg user';
+    el.innerHTML = `
+      <div class="msg-row">
+        <div class="msg-label">siz</div>
+        <div class="msg-body">${esc(text)}</div>
+      </div>`;
+    chat.appendChild(el);
+    scrollBottom();
+  }
+
+  function createAiMsg(provName) {
+    const el = document.createElement('div');
+    el.className = 'msg ai';
+    el.innerHTML = `
+      <div class="msg-row">
+        <div class="msg-label">[${provName}]</div>
+        <div class="msg-body"><div class="typing"><span></span><span></span><span></span></div></div>
+      </div>`;
+    chat.appendChild(el);
+    scrollBottom();
+    return el.querySelector('.msg-body');
+  }
+
+  // ── Send ──────────────────────────────────────────────────────────────────
+  async function send() {
+    const text = input.value.trim();
+    if (!text || streaming) return;
+
+    streaming = true;
+    sendBtn.disabled = true;
+    input.value = '';
+    input.style.height = 'auto';
+    histIdx = -1;
+    history.push(text);
+
+    addUser(text);
+
+    // Determine current provider label before streaming
+    let prov = 'ai';
+    try { const d = await fetch('/api/providers').then(r=>r.json()); prov = d.current || 'ai'; } catch {}
+
+    currentAiEl = createAiMsg(prov);
+    currentRaw  = '';
+
+    try {
+      const res = await fetch('/api/chat', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ message: text, session_id: sessionId }),
+      });
+
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      let   buf     = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const line of lines) {
+          if (line.startsWith('data: ')) handleEvent(JSON.parse(line.slice(6)));
+        }
+      }
+    } catch (err) {
+      if (currentAiEl) currentAiEl.innerHTML = `<span style="color:var(--red)">[error] ${esc(String(err))}</span>`;
+    } finally {
+      streaming = false;
+      sendBtn.disabled = false;
+      input.focus();
+      loadProviders();
+    }
+  }
+
+  // ── SSE event handler ─────────────────────────────────────────────────────
+  function handleEvent(data) {
+    if (data.type === 'text') {
+      // Save session id from first event
+      if (data.session_id && !sessionId) {
+        sessionId = data.session_id;
+        localStorage.setItem('cbox-sid', sessionId);
+        stSession.textContent = `session: ${sessionId.slice(0, 8)}`;
+      }
+      currentRaw += data.text;
+      if (typeof marked !== 'undefined') {
+        currentAiEl.innerHTML = marked.parse(currentRaw);
+        // Attach copy buttons to code blocks
+        currentAiEl.querySelectorAll('pre:not(.has-copy)').forEach(addCopyBtn);
+      } else {
+        currentAiEl.textContent = currentRaw;
+      }
+      scrollBottom();
+    } else if (data.type === 'provider_switch') {
+      addSys(`── ${data.from || '?'} → ${data.to} ──`);
+      // Rename the label on current ai message
+      const label = currentAiEl?.closest('.msg')?.querySelector('.msg-label');
+      if (label) label.textContent = `[${data.to}]`;
+      updateActiveBadge(data.to);
+    } else if (data.type === 'error') {
+      currentRaw += data.text;
+      if (currentAiEl) currentAiEl.innerHTML = `<span style="color:var(--red)">${esc(currentRaw)}</span>`;
+    } else if (data.type === 'done') {
+      if (currentAiEl && !currentRaw) {
+        currentAiEl.innerHTML = `<span style="color:var(--dim)">[boş yanıt]</span>`;
+      }
+    }
+  }
+
+  // ── Copy button for code blocks ───────────────────────────────────────────
+  function addCopyBtn(pre) {
+    pre.classList.add('has-copy');
+    const btn = document.createElement('button');
+    btn.className   = 'copy-btn';
+    btn.textContent = 'kopyala';
+    btn.onclick = () => {
+      const code = pre.querySelector('code')?.textContent || pre.textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        btn.textContent = 'kopyalandı ✓';
+        setTimeout(() => { btn.textContent = 'kopyala'; }, 1500);
+      });
+    };
+    pre.appendChild(btn);
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function scrollBottom() { chat.scrollTop = chat.scrollHeight; }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Init ──────────────────────────────────────────────────────────────────
+  loadProviders();
+  setInterval(loadProviders, 15_000);
+  if (sessionId) stSession.textContent = `session: ${sessionId.slice(0, 8)}`;
+  input.focus();
+})();
+</script>
+</body>
+</html>
