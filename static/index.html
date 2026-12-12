@@ -337,7 +337,11 @@ pre:hover .copy-btn { opacity: 1; }
       <div id="statusbar">
         <span id="st-provider">provider: —</span>
         <span id="st-session">session: —</span>
-        <span class="ml">Enter: gonder &nbsp;│&nbsp; Shift+Enter: yeni satir &nbsp;│&nbsp; Ctrl+L: temizle</span>
+        <span id="st-lan" style="cursor:pointer" title="Klonla" onclick="copyLan()">🌐 —</span>
+        <span class="ml">
+          <button id="share-btn" onclick="shareNgrok()" style="background:none;border:1px solid var(--border);color:var(--dim);font-family:inherit;font-size:10px;padding:1px 8px;border-radius:3px;cursor:pointer">paylaş</button>
+          &nbsp;│&nbsp; Enter: gonder &nbsp;│&nbsp; Shift+Enter: yeni satir &nbsp;│&nbsp; Ctrl+L: temizle
+        </span>
       </div>
     </div>
 
@@ -356,6 +360,7 @@ pre:hover .copy-btn { opacity: 1; }
   const hdrModel    = $('hdr-model');
   const stProvider  = $('st-provider');
   const stSession   = $('st-session');
+  const stLan       = $('st-lan');
   const sessionList = $('session-list');
   const newChatBtn  = $('new-chat-btn');
   const toggleSbBtn = $('toggle-sidebar');
@@ -881,11 +886,57 @@ pre:hover .copy-btn { opacity: 1; }
       .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
+  // ── Network / remote access ───────────────────────────────────────────────
+  let _lanUrl = null;
+
+  async function loadNetwork() {
+    try {
+      const d = await fetch('/api/network').then(r => r.json());
+      _lanUrl = d.lan_url;
+      stLan.textContent = d.ngrok_url
+        ? `🌐 ${d.ngrok_url}`
+        : `🌐 ${d.lan_url}`;
+    } catch { /* ignore */ }
+  }
+
+  function copyLan() {
+    const url = _lanUrl || window.location.href;
+    navigator.clipboard.writeText(url).then(() => {
+      const prev = stLan.textContent;
+      stLan.textContent = '✓ kopyalandı';
+      setTimeout(() => loadNetwork(), 1200);
+    });
+  }
+
+  async function shareNgrok() {
+    const btn = $('share-btn');
+    btn.textContent = '...';
+    btn.disabled = true;
+    try {
+      const d = await fetch('/api/network/share', { method: 'POST' }).then(r => r.json());
+      if (d.ok) {
+        stLan.textContent = `🌐 ${d.url}`;
+        _lanUrl = d.url;
+        navigator.clipboard.writeText(d.url);
+        btn.textContent = 'kopyalandı ✓';
+      } else {
+        btn.textContent = d.error || 'hata';
+        setTimeout(() => { btn.textContent = 'paylaş'; btn.disabled = false; }, 3000);
+        return;
+      }
+    } catch (e) {
+      btn.textContent = 'hata';
+    }
+    setTimeout(() => { btn.textContent = 'paylaş'; btn.disabled = false; }, 3000);
+  }
+
   // ── Init ──────────────────────────────────────────────────────────────────
   loadProviders();
   loadSessions();
+  loadNetwork();
   setInterval(loadProviders, 15_000);
   setInterval(loadSessions, 30_000);
+  setInterval(loadNetwork, 60_000);
   if (sessionId) stSession.textContent = `session: ${sessionId.slice(0, 8)}`;
   input.focus();
 })();

@@ -12,9 +12,11 @@ from pydantic import BaseModel
 from providers import ProviderRouter
 from db import init_db, create_session, session_exists, save_message, load_history, list_sessions, delete_session
 from setup_providers import get_status, get_all_status, save_key, pull_model
+from network import get_lan_ip, start_ngrok, ngrok_url
 
 router_ai = ProviderRouter()
 STATIC = Path(__file__).parent / "static"
+_server_port: int = 8000  # updated by app.py launcher
 
 
 @asynccontextmanager
@@ -133,7 +135,29 @@ async def clear_session(sid: str) -> dict:
     return {"ok": True}
 
 
+# ── Network / remote access ───────────────────────────────────────────────────
+
+@app.get("/api/network")
+async def network_info() -> JSONResponse:
+    lan = get_lan_ip()
+    return JSONResponse({
+        "lan_ip": lan,
+        "lan_url": f"http://{lan}:{_server_port}",
+        "ngrok_url": ngrok_url(),
+        "port": _server_port,
+    })
+
+
+@app.post("/api/network/share")
+async def network_share() -> JSONResponse:
+    result = start_ngrok(_server_port)
+    return JSONResponse(result)
+
+
 if __name__ == "__main__":
     import uvicorn
-    print("AI ChatBox -> http://localhost:8000")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    from network import get_lan_ip as _lan
+    _server_port = 8000
+    print(f"AI ChatBox -> http://localhost:{_server_port}")
+    print(f"LAN        -> http://{_lan()}:{_server_port}")
+    uvicorn.run(app, host="0.0.0.0", port=_server_port)

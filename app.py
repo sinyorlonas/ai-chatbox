@@ -50,14 +50,15 @@ SPLASH_HTML = """<!DOCTYPE html>
 
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind(("0.0.0.0", 0))
         return s.getsockname()[1]
 
 
 def _run_server(port: int) -> None:
     import uvicorn
-    from main import app
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    import main as _main
+    _main._server_port = port          # make port visible to /api/network
+    uvicorn.run(_main.app, host="0.0.0.0", port=port, log_level="warning")
 
 
 def _wait_ready(port: int, timeout: float = 25.0) -> bool:
@@ -75,6 +76,10 @@ def _wait_ready(port: int, timeout: float = 25.0) -> bool:
 
 def _navigate(window, port: int) -> None:
     if _wait_ready(port):
+        from network import get_lan_ip
+        lan = get_lan_ip()
+        # Update title to show LAN address
+        window.set_title(f"AI ChatBox  —  LAN: {lan}:{port}")
         window.load_url(f"http://127.0.0.1:{port}")
     else:
         window.load_html(
