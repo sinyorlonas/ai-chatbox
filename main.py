@@ -13,6 +13,10 @@ from providers import ProviderRouter
 from db import init_db, create_session, session_exists, save_message, load_history, list_sessions, delete_session
 from setup_providers import get_status, get_all_status, save_key, pull_model
 from network import get_lan_ip, start_ngrok, ngrok_url
+from installer import (
+    needs_first_run, ollama_service_running, ollama_binary_exists,
+    install_ollama_stream, pull_model_stream, DEFAULT_MODEL,
+)
 
 router_ai = ProviderRouter()
 STATIC = Path(__file__).parent / "static"
@@ -146,6 +150,40 @@ async def network_info() -> JSONResponse:
         "ngrok_url": ngrok_url(),
         "port": _server_port,
     })
+
+
+@app.get("/api/firstrun")
+async def firstrun_check() -> JSONResponse:
+    return JSONResponse({
+        "needs_setup": needs_first_run(),
+        "ollama_installed": ollama_binary_exists(),
+        "ollama_running": ollama_service_running(),
+        "default_model": DEFAULT_MODEL,
+    })
+
+
+@app.post("/api/install/ollama")
+async def install_ollama() -> StreamingResponse:
+    async def gen():
+        async for ev in install_ollama_stream():
+            yield f"data: {json.dumps(ev)}\n\n"
+        yield "data: {\"type\":\"done\"}\n\n"
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache"})
+
+
+class PullRequest(BaseModel):
+    model: str = DEFAULT_MODEL
+
+
+@app.post("/api/install/pull")
+async def install_pull(req: PullRequest) -> StreamingResponse:
+    async def gen():
+        async for ev in pull_model_stream(req.model):
+            yield f"data: {json.dumps(ev)}\n\n"
+        yield "data: {\"type\":\"done\"}\n\n"
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/network/share")

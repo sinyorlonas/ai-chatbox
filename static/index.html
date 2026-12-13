@@ -281,6 +281,51 @@ pre:hover .copy-btn { opacity: 1; }
 #send-btn:hover   { opacity: .82; }
 #send-btn:disabled{ opacity: .35; cursor: not-allowed; }
 
+/* ── First-run wizard ── */
+#wizard {
+  display: none; flex-direction: column; align-items: center; justify-content: center;
+  flex: 1; padding: 40px 24px; gap: 32px;
+}
+#wizard.visible { display: flex; }
+.wiz-title { font-size: 1.3rem; color: var(--blue); letter-spacing: 1px; }
+.wiz-sub   { color: var(--dim); font-size: 12px; text-align: center; max-width: 460px; line-height: 1.8; }
+.wiz-cards { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+.wiz-card  {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 20px 24px; width: 220px; cursor: pointer; transition: border-color .2s;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.wiz-card:hover { border-color: var(--blue); }
+.wiz-card.selected { border-color: var(--green); }
+.wiz-card-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.wiz-card-tag   { font-size: 10px; color: var(--green); }
+.wiz-card-desc  { font-size: 11px; color: var(--dim); line-height: 1.6; }
+.wiz-btn {
+  background: var(--blue); color: #000; border: none; border-radius: 5px;
+  font-family: var(--font); font-size: 12px; font-weight: 700;
+  padding: 8px 28px; cursor: pointer; transition: opacity .2s;
+}
+.wiz-btn:hover    { opacity: .85; }
+.wiz-btn:disabled { opacity: .4; cursor: not-allowed; }
+.wiz-btn.secondary {
+  background: none; border: 1px solid var(--border); color: var(--dim);
+}
+.wiz-log {
+  width: 100%; max-width: 500px; background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 12px 16px; font-size: 11px; color: var(--dim);
+  min-height: 60px; max-height: 180px; overflow-y: auto;
+}
+.wiz-log-line { padding: 2px 0; }
+.wiz-log-line.ok  { color: var(--green); }
+.wiz-log-line.err { color: var(--red); }
+.wiz-groq-row { display: flex; gap: 8px; width: 100%; max-width: 440px; }
+.wiz-groq-input {
+  flex: 1; background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text); font-family: var(--font); font-size: 12px;
+  padding: 6px 10px; outline: none;
+}
+.wiz-groq-input:focus { border-color: var(--blue); }
+
 /* ── Status bar ── */
 #statusbar {
   padding: 2px 16px; background: var(--bg); border-top: 1px solid var(--border);
@@ -316,6 +361,47 @@ pre:hover .copy-btn { opacity: 1; }
 
     <!-- Main chat area -->
     <div id="main">
+
+      <!-- First-run wizard (hidden by default) -->
+      <div id="wizard">
+        <div class="wiz-title">◈ Hoş geldin</div>
+        <div class="wiz-sub">Hiç AI ayarlanmamış. Bir seçenek seç ve kurulumu tamamla.<br>İstersen her ikisini de daha sonra ekleyebilirsin.</div>
+        <div class="wiz-cards">
+          <div class="wiz-card" id="wiz-opt-ollama" onclick="wizSelect('ollama')">
+            <div class="wiz-card-title">Ollama (Yerel)</div>
+            <div class="wiz-card-tag">🆓 Ücretsiz · İnternet gerektirmez</div>
+            <div class="wiz-card-desc">Llama 3.2 modelini bilgisayarında çalıştırır. İnternete veri gönderilmez.</div>
+          </div>
+          <div class="wiz-card" id="wiz-opt-groq" onclick="wizSelect('groq')">
+            <div class="wiz-card-title">Groq (Bulut)</div>
+            <div class="wiz-card-tag">🆓 Ücretsiz API · Hızlı</div>
+            <div class="wiz-card-desc">Ücretsiz Groq API key ile Llama 3.3 70B kullan. Sadece key gir, hazır.</div>
+          </div>
+        </div>
+
+        <!-- Ollama flow -->
+        <div id="wiz-ollama-flow" style="display:none;flex-direction:column;align-items:center;gap:14px;width:100%;max-width:500px">
+          <div class="wiz-log" id="wiz-log"></div>
+          <div style="display:flex;gap:10px">
+            <button class="wiz-btn" id="wiz-install-btn" onclick="wizInstallOllama()">Ollama Kur</button>
+            <button class="wiz-btn secondary" onclick="wizSkip()">Atla</button>
+          </div>
+        </div>
+
+        <!-- Groq flow -->
+        <div id="wiz-groq-flow" style="display:none;flex-direction:column;align-items:center;gap:14px">
+          <div class="wiz-sub" style="font-size:11px">
+            <a href="https://console.groq.com/keys" target="_blank" style="color:var(--blue)">console.groq.com/keys</a>
+            → Hesap aç (ücretsiz) → Create API Key → kopyala → yapıştır
+          </div>
+          <div class="wiz-groq-row">
+            <input class="wiz-groq-input" id="wiz-groq-key" placeholder="gsk_..." spellcheck="false">
+            <button class="wiz-btn" onclick="wizSaveGroq()">Kaydet</button>
+          </div>
+          <button class="wiz-btn secondary" onclick="wizSkip()">Atla</button>
+        </div>
+      </div>
+
       <!-- Chat -->
       <div id="chat">
         <div id="welcome">
@@ -886,6 +972,127 @@ pre:hover .copy-btn { opacity: 1; }
       .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
+  // ── First-run wizard ─────────────────────────────────────────────────────
+  const wizard        = $('wizard');
+  const wizLog        = $('wiz-log');
+  const wizOllamaFlow = $('wiz-ollama-flow');
+  const wizGroqFlow   = $('wiz-groq-flow');
+
+  async function checkFirstRun() {
+    try {
+      const d = await fetch('/api/firstrun').then(r => r.json());
+      if (d.needs_setup) {
+        wizard.classList.add('visible');
+        $('chat').style.display = 'none';
+        $('input-wrap').style.display = 'none';
+      }
+    } catch { /* ignore */ }
+  }
+
+  function wizSelect(opt) {
+    document.querySelectorAll('.wiz-card').forEach(c => c.classList.remove('selected'));
+    $(`wiz-opt-${opt}`).classList.add('selected');
+    wizOllamaFlow.style.display = opt === 'ollama' ? 'flex' : 'none';
+    wizGroqFlow.style.display   = opt === 'groq'   ? 'flex' : 'none';
+  }
+
+  function wizLog_(msg, cls) {
+    const line = document.createElement('div');
+    line.className = `wiz-log-line ${cls || ''}`;
+    line.textContent = msg;
+    wizLog.appendChild(line);
+    wizLog.scrollTop = wizLog.scrollHeight;
+  }
+
+  async function wizInstallOllama() {
+    const btn = $('wiz-install-btn');
+    btn.disabled = true;
+    btn.textContent = '...';
+    wizLog.innerHTML = '';
+
+    // SSE stream
+    const resp = await fetch('/api/install/ollama', { method: 'POST' });
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const ev = JSON.parse(line.slice(5).trim());
+        if (ev.type === 'done') break;
+        wizLog_(ev.msg, ev.status === 'ok' ? 'ok' : ev.status === 'error' ? 'err' : '');
+        if (ev.step === 'done' && ev.status === 'ok') {
+          // Pull model
+          btn.textContent = 'Model indiriliyor…';
+          await wizPullModel('llama3.2:1b');
+          return;
+        }
+        if (ev.status === 'error') { btn.disabled = false; btn.textContent = 'Tekrar Dene'; return; }
+      }
+    }
+    btn.disabled = false; btn.textContent = 'Tekrar Dene';
+  }
+
+  async function wizPullModel(model) {
+    wizLog_(`${model} indiriliyor…`);
+    const resp = await fetch('/api/install/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model }),
+    });
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const ev = JSON.parse(line.slice(5).trim());
+        if (ev.type === 'done') break;
+        // Update last log line for progress
+        const last = wizLog.lastElementChild;
+        if (last && !last.className.includes('ok') && !last.className.includes('err')) {
+          last.textContent = ev.msg;
+        } else {
+          wizLog_(ev.msg, ev.status === 'ok' ? 'ok' : '');
+        }
+        if (ev.status === 'ok') { wizDone(); return; }
+        if (ev.status === 'error') { wizLog_(ev.msg, 'err'); return; }
+      }
+    }
+  }
+
+  async function wizSaveGroq() {
+    const key = $('wiz-groq-key').value.trim();
+    if (!key) return;
+    const r = await fetch('/api/setup/groq/key', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key }),
+    }).then(r => r.json());
+    if (r.ok) wizDone();
+    else alert('Hata: ' + r.error);
+  }
+
+  function wizDone() {
+    wizard.classList.remove('visible');
+    $('chat').style.display = '';
+    $('input-wrap').style.display = '';
+    loadProviders();
+    input.focus();
+  }
+
+  function wizSkip() { wizDone(); }
+
   // ── Network / remote access ───────────────────────────────────────────────
   let _lanUrl = null;
 
@@ -931,6 +1138,7 @@ pre:hover .copy-btn { opacity: 1; }
   }
 
   // ── Init ──────────────────────────────────────────────────────────────────
+  checkFirstRun();
   loadProviders();
   loadSessions();
   loadNetwork();
